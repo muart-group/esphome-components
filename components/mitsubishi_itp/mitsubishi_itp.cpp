@@ -123,6 +123,18 @@ void MitsubishiUART::loop() {
 
   if (boot_bridge_pending_) {
     apply_boot_bridge_();
+  } else if (boot_bridge_active_) {
+    TemperatureReport &report = temperature_reports_[selected_temperature_source_];
+    if (report.timestamp != boot_bridge_report_timestamp_ || temperature_source_timeout_ ||
+        selected_temperature_source_ == TEMPERATURE_SOURCE_INTERNAL) {
+      // A real report arrived, the bridge timed out, or the source changed: bridge is over
+      boot_bridge_active_ = false;
+    } else if (millis() - boot_bridge_last_sent_ > BOOT_BRIDGE_RESEND_MS) {
+      ESP_LOGD(TAG, "Re-sending restored temperature %.1f while waiting for %s", report.temperature,
+               selected_temperature_source_.c_str());
+      send_remote_temperature_(report.temperature);
+      boot_bridge_last_sent_ = millis();
+    }
   }
 
   // If we're not on timeout and not on Internal
@@ -315,6 +327,9 @@ void MitsubishiUART::apply_boot_bridge_() {
   ESP_LOGI(TAG, "Heat pump connected: re-sending restored temperature %.1f as %s (until it reports, max %lus)",
            boot_bridge_temperature_, selected_temperature_source_.c_str(), (unsigned long) (bridge_ms / 1000));
   send_remote_temperature_(boot_bridge_temperature_);
+  boot_bridge_active_ = true;
+  boot_bridge_report_timestamp_ = report.timestamp;
+  boot_bridge_last_sent_ = millis();
   if (temperature_source_echo_ms_ > 0) {
     temperature_source_echo_last_timestamp_ = millis();
   }

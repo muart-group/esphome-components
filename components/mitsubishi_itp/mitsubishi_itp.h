@@ -236,6 +236,9 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   uint32_t remote_temperature_saved_millis_ = 0;
   float boot_bridge_temperature_ = NAN;  // Restored value waiting to be sent once the heat pump connects
   bool boot_bridge_pending_ = false;
+  bool boot_bridge_active_ = false;            // Restored value sent, selected source has not reported yet
+  uint32_t boot_bridge_report_timestamp_ = 0;  // Timestamp given to the bridge report (changes on a real report)
+  uint32_t boot_bridge_last_sent_ = 0;         // Last time the bridge value was (re)sent
 
   // Sends a remote temperature to the heat pump and remembers it for restore-on-boot
   void send_remote_temperature_(float temperature);
@@ -250,6 +253,10 @@ const float REMOTE_TEMPERATURE_SAVE_THRESHOLD = 0.5;  // Degrees C
 // ...and no more often than this (clean shutdowns always save). ESPPreferences additionally only writes to
 // flash when a value actually changed, batched by `preferences: flash_write_interval`.
 const uint32_t REMOTE_TEMPERATURE_SAVE_MIN_INTERVAL_MS = 600000;  // 10min
+// While bridging after boot, re-send the restored value this often (independent of echo_interval), because some
+// units revert to their own thermistor ~25-65 s after the last remote temperature, and an MHK thermostat can take
+// ~60 s to reconnect after an ESP restart.
+const uint32_t BOOT_BRIDGE_RESEND_MS = 20000;
 
 struct MITPPreferences {
   float last_cool_setpoint = NAN;
