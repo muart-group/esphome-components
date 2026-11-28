@@ -19,7 +19,7 @@ CONF_TEMPERATURE_SOURCE = (
 CONF_SOURCES = "sources"  # This is for specifying additional sources
 CONF_ECHO_INTERVAL = "echo_interval"
 CONF_RESTORE_ON_BOOT = "restore_on_boot"
-CONF_BOOT_BRIDGE_TIMEOUT = "boot_bridge_timeout"
+CONF_RESTORE_TIMEOUT = "restore_timeout"
 CONF_VANE_POSITION = "vane_position"
 CONF_HORIZONTAL_VANE_POSITION = "horizontal_vane_position"
 
@@ -35,14 +35,14 @@ HorizontalVanePositionSelect = mitsubishi_itp_ns.class_(
 )
 
 
-def validate_boot_bridge_timeout(config):
-    """The boot bridge is ended by the source timeout logic, so it can't outlast it."""
+def validate_restore_timeout(config):
+    """The restored value is ended by the source timeout logic, so it can't outlast it."""
     if (
         config.get(CONF_RESTORE_ON_BOOT)
-        and config[CONF_BOOT_BRIDGE_TIMEOUT] > config[CONF_TIMEOUT]
+        and config[CONF_RESTORE_TIMEOUT] > config[CONF_TIMEOUT]
     ):
         raise cv.Invalid(
-            f"{CONF_BOOT_BRIDGE_TIMEOUT} must not be longer than {CONF_TIMEOUT}"
+            f"{CONF_RESTORE_TIMEOUT} must not be longer than {CONF_TIMEOUT}"
         )
     return config
 
@@ -80,9 +80,9 @@ SELECTS = {
                     ),
                 ),
                 # Persist the last remote temperature sent to the heat pump and re-send it as soon as the heat
-                # pump reconnects after a restart, until the selected source reports (or boot_bridge_timeout).
+                # pump reconnects after a restart, until the selected source reports (or restore_timeout).
                 cv.Optional(CONF_RESTORE_ON_BOOT, default=False): cv.boolean,
-                cv.Optional(CONF_BOOT_BRIDGE_TIMEOUT, default="3min"): cv.All(
+                cv.Optional(CONF_RESTORE_TIMEOUT, default="3min"): cv.All(
                     cv.positive_time_period_seconds,
                     cv.Range(
                         min=cv.TimePeriod(seconds=20), max=cv.TimePeriod(minutes=60)
@@ -90,7 +90,7 @@ SELECTS = {
                 ),
             }
         )
-        .add_extra(validate_boot_bridge_timeout),
+        .add_extra(validate_restore_timeout),
         [mitsubishi_itp_ns.TEMPERATURE_SOURCE_INTERNAL],
     ),
     CONF_VANE_POSITION: (
@@ -194,9 +194,9 @@ async def to_code(config):
                         getattr(mitp_component, "set_restore_remote_temperature")(True)
                     )
                     cg.add(
-                        getattr(mitp_component, "set_boot_bridge_timeout_ms")(
+                        getattr(mitp_component, "set_restore_timeout_ms")(
                             cv.positive_time_period_milliseconds(
-                                select_conf[CONF_BOOT_BRIDGE_TIMEOUT]
+                                select_conf[CONF_RESTORE_TIMEOUT]
                             ).total_milliseconds
                         )
                     )

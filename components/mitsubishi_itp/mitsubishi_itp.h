@@ -99,7 +99,7 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   // heat pump connects at boot, so the unit does not fall back to its own thermistor while the configured source
   // (external sensor or MHK thermostat) is still reconnecting.
   void set_restore_remote_temperature(const bool restore) { this->restore_remote_temperature_ = restore; }
-  void set_boot_bridge_timeout_ms(const uint32_t timeout) { this->boot_bridge_timeout_ms_ = timeout; }
+  void set_restore_timeout_ms(const uint32_t timeout) { this->restore_timeout_ms_ = timeout; }
 
   // Returns true if select was valid (even if not yet successful) to indicate select component
   // should optimistically publish
@@ -229,23 +229,23 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
 
   // Restore-on-boot of the last remote temperature (see set_restore_remote_temperature)
   bool restore_remote_temperature_ = false;
-  uint32_t boot_bridge_timeout_ms_ = 180000;  // 3min default
+  uint32_t restore_timeout_ms_ = 180000;  // 3min default
   ESPPreferenceObject remote_temperature_preference_;
   float last_sent_remote_temperature_ = NAN;  // Last value actually sent to the heat pump
   float saved_remote_temperature_ = NAN;      // Last value handed to the preference store
   uint32_t remote_temperature_saved_millis_ = 0;
-  float boot_bridge_temperature_ = NAN;  // Restored value waiting to be sent once the heat pump connects
-  bool boot_bridge_pending_ = false;
-  bool boot_bridge_active_ = false;            // Restored value sent, selected source has not reported yet
-  uint32_t boot_bridge_report_timestamp_ = 0;  // Timestamp given to the bridge report (changes on a real report)
-  uint32_t boot_bridge_last_sent_ = 0;         // Last time the bridge value was (re)sent
+  float restored_temperature_ = NAN;  // Restored value waiting to be sent once the heat pump connects
+  bool restore_pending_ = false;
+  bool restore_active_ = false;            // Restored value sent, selected source has not reported yet
+  uint32_t restore_report_timestamp_ = 0;  // Timestamp given to the restored report (changes on a real report)
+  uint32_t restore_last_sent_ = 0;         // Last time the restored value was (re)sent
 
   // Sends a remote temperature to the heat pump and remembers it for restore-on-boot
   void send_remote_temperature_(float temperature);
   // Hands the last sent remote temperature to the preference store if it changed enough (or if force is true)
   void save_remote_temperature_(bool force);
   // Called from loop(): once the heat pump is connected after boot, re-send the restored temperature
-  void apply_boot_bridge_();
+  void apply_restored_temperature_();
 };
 
 // Periodic saves of the last sent remote temperature only happen when it moved at least this much...
@@ -253,10 +253,10 @@ const float REMOTE_TEMPERATURE_SAVE_THRESHOLD = 0.5;  // Degrees C
 // ...and no more often than this (clean shutdowns always save). ESPPreferences additionally only writes to
 // flash when a value actually changed, batched by `preferences: flash_write_interval`.
 const uint32_t REMOTE_TEMPERATURE_SAVE_MIN_INTERVAL_MS = 600000;  // 10min
-// While bridging after boot, re-send the restored value this often (independent of echo_interval), because some
-// units revert to their own thermistor ~25-65 s after the last remote temperature, and an MHK thermostat can take
-// ~60 s to reconnect after an ESP restart.
-const uint32_t BOOT_BRIDGE_RESEND_MS = 20000;
+// While waiting for the source after boot, re-send the restored value this often (independent of echo_interval),
+// because some units revert to their own thermistor ~25-65 s after the last remote temperature, and an MHK thermostat
+// can take ~60 s to reconnect after an ESP restart.
+const uint32_t RESTORE_RESEND_MS = 20000;
 
 struct MITPPreferences {
   float last_cool_setpoint = NAN;

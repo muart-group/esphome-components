@@ -55,8 +55,8 @@ void MitsubishiUART::setup() {
     if (remote_temperature_preference_.load(&restored) && !std::isnan(restored) && restored > -10.0f &&
         restored < 50.0f) {
       saved_remote_temperature_ = restored;
-      boot_bridge_temperature_ = restored;
-      boot_bridge_pending_ = true;
+      restored_temperature_ = restored;
+      restore_pending_ = true;
       ESP_LOGCONFIG(TAG, "Restored last remote temperature %.1f, will re-send it once the heat pump connects",
                     restored);
     }
@@ -121,19 +121,19 @@ void MitsubishiUART::loop() {
     thermostat_->loop();
   }
 
-  if (boot_bridge_pending_) {
-    apply_boot_bridge_();
-  } else if (boot_bridge_active_) {
+  if (restore_pending_) {
+    apply_restored_temperature_();
+  } else if (restore_active_) {
     TemperatureReport &report = temperature_reports_[selected_temperature_source_];
-    if (report.timestamp != boot_bridge_report_timestamp_ || temperature_source_timeout_ ||
+    if (report.timestamp != restore_report_timestamp_ || temperature_source_timeout_ ||
         selected_temperature_source_ == TEMPERATURE_SOURCE_INTERNAL) {
-      // A real report arrived, the bridge timed out, or the source changed: bridge is over
-      boot_bridge_active_ = false;
-    } else if (millis() - boot_bridge_last_sent_ > BOOT_BRIDGE_RESEND_MS) {
+      // A real report arrived, the restore timed out, or the source changed: restore is over
+      restore_active_ = false;
+    } else if (millis() - restore_last_sent_ > RESTORE_RESEND_MS) {
       ESP_LOGD(TAG, "Re-sending restored temperature %.1f while waiting for %s", report.temperature,
                selected_temperature_source_.c_str());
       send_remote_temperature_(report.temperature);
-      boot_bridge_last_sent_ = millis();
+      restore_last_sent_ = millis();
     }
   }
 
@@ -299,12 +299,12 @@ void MitsubishiUART::save_remote_temperature_(bool force) {
   ESP_LOGD(TAG, "Saved last remote temperature %.1f for restore on boot", saved_remote_temperature_);
 }
 
-void MitsubishiUART::apply_boot_bridge_() {
+void MitsubishiUART::apply_restored_temperature_() {
   // Wait until the heat pump has answered the connect request, so the packet is not lost
   if (!itp_sys_state_.is_connected()) {
     return;
   }
-  boot_bridge_pending_ = false;
+  restore_pending_ = false;
 
   if (selected_temperature_source_ == TEMPERATURE_SOURCE_INTERNAL) {
     ESP_LOGI(TAG, "Internal temperature source selected, not re-sending the restored remote temperature");
@@ -312,24 +312,24 @@ void MitsubishiUART::apply_boot_bridge_() {
   }
   TemperatureReport &report = temperature_reports_[selected_temperature_source_];
   if (!std::isnan(report.temperature)) {
-    // The selected source already reported a real value since boot; nothing to bridge
+    // The selected source already reported a real value since boot; nothing to restore
     return;
   }
 
   // Treat the restored value as a report from the selected source that is already
-  // (timeout - boot_bridge_timeout) old, so the normal source timeout ends the bridge after boot_bridge_timeout
+  // (timeout - restore_timeout) old, so the normal source timeout ends the restore after restore_timeout
   // unless the real source reports first.
-  uint32_t bridge_ms = std::min(boot_bridge_timeout_ms_, temperature_source_timeout_ms_);
-  report.temperature = boot_bridge_temperature_;
-  report.timestamp = millis() - (temperature_source_timeout_ms_ - bridge_ms);
+  uint32_t restore_ms = std::min(restore_timeout_ms_, temperature_source_timeout_ms_);
+  report.temperature = restored_temperature_;
+  report.timestamp = millis() - (temperature_source_timeout_ms_ - restore_ms);
   temperature_source_timeout_ = false;
 
   ESP_LOGI(TAG, "Heat pump connected: re-sending restored temperature %.1f as %s (until it reports, max %lus)",
-           boot_bridge_temperature_, selected_temperature_source_.c_str(), (unsigned long) (bridge_ms / 1000));
-  send_remote_temperature_(boot_bridge_temperature_);
-  boot_bridge_active_ = true;
-  boot_bridge_report_timestamp_ = report.timestamp;
-  boot_bridge_last_sent_ = millis();
+           restored_temperature_, selected_temperature_source_.c_str(), (unsigned long) (restore_ms / 1000));
+  send_remote_temperature_(restored_temperature_);
+  restore_active_ = true;
+  restore_report_timestamp_ = report.timestamp;
+  restore_last_sent_ = millis();
   if (temperature_source_echo_ms_ > 0) {
     temperature_source_echo_last_timestamp_ = millis();
   }
