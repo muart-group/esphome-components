@@ -173,6 +173,19 @@ void MitsubishiUART::update() {
 }
 
 void MitsubishiUART::do_publish_() {
+  // The action is normally set when a status packet arrives, but that packet is only delivered when it changes, so a
+  // mode change alone (e.g. FAN_ONLY -> HEAT with the compressor idle) would otherwise keep the old action.
+  if (mode == climate::CLIMATE_MODE_OFF) {
+    action = climate::CLIMATE_ACTION_OFF;
+  } else if (mode == climate::CLIMATE_MODE_FAN_ONLY) {
+    action = climate::CLIMATE_ACTION_FAN;
+  } else if (action == climate::CLIMATE_ACTION_OFF || action == climate::CLIMATE_ACTION_FAN ||
+             (action == climate::CLIMATE_ACTION_HEATING && mode != climate::CLIMATE_MODE_HEAT &&
+              mode != climate::CLIMATE_MODE_HEAT_COOL) ||
+             (action == climate::CLIMATE_ACTION_COOLING && mode != climate::CLIMATE_MODE_COOL &&
+              mode != climate::CLIMATE_MODE_HEAT_COOL)) {
+    action = climate::CLIMATE_ACTION_IDLE;  // The next status packet will update this if the unit is operating
+  }
   publish_state();
   // We can safely do this on every publish as ESPPreferences collects changes and only writes if different
   save_preferences_();
