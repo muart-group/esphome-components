@@ -66,10 +66,10 @@ void MitsubishiUART::receive_packet(const SettingsGetResponsePacket &packet) {
     case 0x03:  // Cool
     case 0x0B:  // i-See Cool
     case 0x23:  // Auto-Cool (not sure this will ever be returned outside Kumo)
-      if (target_temperature_high != packet_temp) {
-        target_temperature_high = packet_temp;
+      if (cool_setpoint_ != packet_temp) {
+        cool_setpoint_ = packet_temp;
         if (thermostat_) {
-          thermostat_->set_cooldry_setpoint(target_temperature_high);
+          thermostat_->set_cooldry_setpoint(cool_setpoint_);
         }
         publish_on_update_ = true;
       }
@@ -77,10 +77,10 @@ void MitsubishiUART::receive_packet(const SettingsGetResponsePacket &packet) {
     case 0x01:  // Heat
     case 0x09:  // i-See Heat
     case 0x21:  // Auto-Heat (not sure this will ever be returned outside Kumo)
-      if (target_temperature_low != packet_temp) {
-        target_temperature_low = packet_temp;
+      if (heat_setpoint_ != packet_temp) {
+        heat_setpoint_ = packet_temp;
         if (thermostat_) {
-          thermostat_->set_heat_setpoint(target_temperature_low);
+          thermostat_->set_heat_setpoint(heat_setpoint_);
         }
         publish_on_update_ = true;
       }
@@ -118,6 +118,8 @@ void MitsubishiUART::receive_packet(const SettingsGetResponsePacket &packet) {
   }
 
   publish_on_update_ |= fan_changed;
+
+  update_published_targets_();
 }
 
 void MitsubishiUART::receive_packet(const CurrentTempGetResponsePacket &packet) {
@@ -135,19 +137,19 @@ void MitsubishiUART::receive_packet(const CurrentTempGetResponsePacket &packet) 
   if (mode == climate::CLIMATE_MODE_HEAT_COOL &&
       !(itp_sys_state_.get_thermostat_cache_age<ThermostatStateUploadPacket>() &&
         itp_sys_state_.get_thermostat_cache_age<ThermostatStateUploadPacket>() < 900000)) {
-    if (itp_sys_state_.is_heatpump_on_heat() && current_temperature >= target_temperature_high) {
+    if (itp_sys_state_.is_heatpump_on_heat() && current_temperature >= cool_setpoint_) {
       ESP_LOGV(TAG, "No enhanced thermostat detected, changing over to COOL");
       // If we're on heat, but the temperature has hit the high-setpoint, switch to COOL
       ClimateCommand cmd = ClimateCommand();
       cmd.mode(itp_packet::SettingsSetRequestPacket::ModeByte::MODE_BYTE_COOL)
-          .target_temperature_degC(target_temperature_high);
+          .target_temperature_degC(cool_setpoint_);
       heatpump_.send_command(cmd);
-    } else if (itp_sys_state_.is_heatpump_on_cool() && current_temperature <= target_temperature_low) {
+    } else if (itp_sys_state_.is_heatpump_on_cool() && current_temperature <= heat_setpoint_) {
       ESP_LOGV(TAG, "No enhanced thermostat detected, changing over to HEAT");
       // If we're on cool, but the temperature has hit the low-setpoint, switch to HEAT
       ClimateCommand cmd = ClimateCommand();
       cmd.mode(itp_packet::SettingsSetRequestPacket::ModeByte::MODE_BYTE_HEAT)
-          .target_temperature_degC(target_temperature_low);
+          .target_temperature_degC(heat_setpoint_);
       heatpump_.send_command(cmd);
     }
   }
@@ -266,8 +268,8 @@ void MitsubishiUART::receive_packet(const ThermostatStateUploadPacket &packet) {
       ESP_LOGD(TAG, "StateUpload Fahrenheit Conversion %f -> %f", packet.get_heat_setpoint(),
                mhk_temp_to_actual(packet.get_heat_setpoint()));
     }
-    if (target_temperature_low != new_low) {
-      target_temperature_low = new_low;
+    if (heat_setpoint_ != new_low) {
+      heat_setpoint_ = new_low;
       publish_on_update_ = true;
     }
   }
@@ -278,11 +280,13 @@ void MitsubishiUART::receive_packet(const ThermostatStateUploadPacket &packet) {
       ESP_LOGD(TAG, "StateUpload Fahrenheit Conversion %f -> %f", packet.get_cool_setpoint(),
                mhk_temp_to_actual(packet.get_cool_setpoint()));
     }
-    if (target_temperature_high != new_high) {
-      target_temperature_high = new_high;
+    if (cool_setpoint_ != new_high) {
+      cool_setpoint_ = new_high;
       publish_on_update_ = true;
     }
   }
+
+  update_published_targets_();
 }
 
 }  // namespace mitsubishi_itp

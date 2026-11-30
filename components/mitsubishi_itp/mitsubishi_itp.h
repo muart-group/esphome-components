@@ -122,6 +122,9 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
     }
   }
 
+  // Publish only the setpoints the current mode uses (none in OFF and FAN_ONLY). Hidden setpoints are still remembered.
+  void set_hide_unused_setpoints(const bool hide) { hide_unused_setpoints_ = hide; }
+
   // Returns a tm struct with the current date and time (for Thermostat sync)
   tm get_timestruct();
 
@@ -140,6 +143,9 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   // Thermostat
   void receive_packet(const RemoteTemperatureSetRequestPacket &packet) override;
   void receive_packet(const ThermostatStateUploadPacket &packet) override;
+
+  // Sets the published target temperatures from the setpoints
+  void update_published_targets_();
 
   // Publishes climate state
   void do_publish_();
@@ -174,6 +180,12 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   // ITP Heatpump/Thermostat
   Heatpump heatpump_;
   std::unique_ptr<Thermostat> thermostat_ = nullptr;
+
+  // Setpoints for each side, remembered in every mode. Use these, not target_temperature_low/high: those are only
+  // what's published, and may be NAN.
+  float heat_setpoint_{NAN};
+  float cool_setpoint_{NAN};
+  bool hide_unused_setpoints_ = false;
 
   // Should we call publish on the next update?
   bool publish_on_update_ = false;

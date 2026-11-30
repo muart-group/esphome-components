@@ -60,20 +60,20 @@ void MitsubishiUART::restore_preferences_() {
   MITPPreferences prefs;
   if (preferences_.load(&prefs)) {
     if (!std::isnan(prefs.last_cool_setpoint)) {
-      target_temperature_high = prefs.last_cool_setpoint;
+      cool_setpoint_ = prefs.last_cool_setpoint;
       if (thermostat_) {
-        thermostat_->set_cooldry_setpoint(target_temperature_high);
+        thermostat_->set_cooldry_setpoint(cool_setpoint_);
       }
     }
 
     if (!std::isnan(prefs.last_heat_setpoint)) {
-      target_temperature_low = prefs.last_heat_setpoint;
+      heat_setpoint_ = prefs.last_heat_setpoint;
       if (thermostat_) {
-        thermostat_->set_heat_setpoint(target_temperature_low);
+        thermostat_->set_heat_setpoint(heat_setpoint_);
       }
     }
 
-    ESP_LOGCONFIG(TAG, "Loaded previous setpoints. Low:%f High:%f", target_temperature_low, target_temperature_high);
+    ESP_LOGCONFIG(TAG, "Loaded previous setpoints. Low:%f High:%f", heat_setpoint_, cool_setpoint_);
 
     if (prefs.auto_mode) {
       mode = climate::ClimateMode::CLIMATE_MODE_HEAT_COOL;
@@ -90,8 +90,8 @@ void MitsubishiUART::restore_preferences_() {
 
 void MitsubishiUART::save_preferences_() {
   MITPPreferences prefs{};
-  prefs.last_cool_setpoint = target_temperature_high;
-  prefs.last_heat_setpoint = target_temperature_low;
+  prefs.last_cool_setpoint = cool_setpoint_;
+  prefs.last_heat_setpoint = heat_setpoint_;
   prefs.auto_mode = (mode == climate::ClimateMode::CLIMATE_MODE_HEAT_COOL);
   preferences_.save(&prefs);
 }
@@ -172,7 +172,26 @@ void MitsubishiUART::update() {
   }
 }
 
+// Copies the remembered setpoints to the published targets. NAN tells Home Assistant there's no target.
+// Call after changing the mode or a setpoint: the API can read the targets at any time (e.g. when a client connects).
+void MitsubishiUART::update_published_targets_() {
+  bool show_low = true;
+  bool show_high = true;
+
+  if (hide_unused_setpoints_) {
+    show_low = mode == climate::CLIMATE_MODE_HEAT || mode == climate::CLIMATE_MODE_HEAT_COOL;
+    // DRY is sent the cool setpoint (see control())
+    show_high = mode == climate::CLIMATE_MODE_COOL || mode == climate::CLIMATE_MODE_HEAT_COOL ||
+                mode == climate::CLIMATE_MODE_DRY;
+  }
+
+  target_temperature_low = show_low ? heat_setpoint_ : NAN;
+  target_temperature_high = show_high ? cool_setpoint_ : NAN;
+}
+
 void MitsubishiUART::do_publish_() {
+  // ESPHome's API reads the targets after publish_state() returns, so they can't be restored afterward
+  update_published_targets_();
   publish_state();
   // We can safely do this on every publish as ESPPreferences collects changes and only writes if different
   save_preferences_();
