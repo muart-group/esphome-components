@@ -212,6 +212,26 @@ void MitsubishiUART::receive_packet(const RemoteTemperatureSetRequestPacket &pac
   }
 }
 
+void MitsubishiUART::receive_packet(const ThermostatSensorStatusPacket &packet) {
+  ESP_LOGV(TAG, "Processing %s", packet.to_string().c_str());
+
+  if (!climate_traits_.has_feature_flags(climate::CLIMATE_SUPPORTS_CURRENT_HUMIDITY)) {
+    return;
+  }
+
+  const uint8_t humidity = packet.get_indoor_humidity_percent();
+  if (humidity == 0 || humidity > 100) {
+    return;  // Not a usable reading
+  }
+
+  humidity_timestamp_ = millis();
+  // Also true when current_humidity is NAN
+  if (current_humidity != humidity) {
+    current_humidity = humidity;
+    publish_on_update_ = true;
+  }
+}
+
 void MitsubishiUART::receive_packet(const ThermostatStateUploadPacket &packet) {
   if (packet.get_flags() & 0x04) {
     if (packet.get_auto_mode() > 0x00) {

@@ -28,6 +28,9 @@ const float MITP_TEMPERATURE_STEP = 0.5;
 // Minimum low/high setpoint gap in HEAT_COOL, where it's the deadband for MITP's own heat/cool changeover
 const float MITP_HEAT_COOL_MIN_SETPOINT_GAP = 2.0;  // Degrees C
 
+// Enhanced thermostats report humidity about every 2 minutes; after 10 without a report, clear it
+const uint32_t MITP_HUMIDITY_TIMEOUT_MS = 600000;
+
 inline constexpr char TEMPERATURE_SOURCE_INTERNAL[] = "Internal";
 inline constexpr char TEMPERATURE_SOURCE_THERMOSTAT[] = "Thermostat";
 
@@ -112,6 +115,10 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   void set_enhanced_mhk_support(const bool supports) {
     if (thermostat_) {
       thermostat_->enchanced_mhk(supports);
+      // Thermostats only report humidity with the enhanced protocol
+      if (supports) {
+        climate_traits_.add_feature_flags(climate::CLIMATE_SUPPORTS_CURRENT_HUMIDITY);
+      }
     }
   }
 
@@ -139,6 +146,7 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
 
   // Thermostat
   void receive_packet(const RemoteTemperatureSetRequestPacket &packet) override;
+  void receive_packet(const ThermostatSensorStatusPacket &packet) override;
   void receive_packet(const ThermostatStateUploadPacket &packet) override;
 
   // Publishes climate state
@@ -208,6 +216,8 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
       420000;  // 7min default, some heat pumps revert on their own after 10min, some ~60seconds
   uint32_t temperature_source_echo_ms_ = 0;              // 0 = off by default
   uint32_t temperature_source_echo_last_timestamp_ = 0;  // Timestamp of last sent temperature
+
+  uint32_t humidity_timestamp_ = 0;  // From millis(), last humidity report from the thermostat
 
   // When a call leaves HEAT_COOL's setpoints closer than MITP_HEAT_COOL_MIN_SETPOINT_GAP, decides which one to keep.
   // prev_mode is the mode before the call. Returns true to keep the high (cool) setpoint and move the low one.

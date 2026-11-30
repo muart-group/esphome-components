@@ -164,6 +164,14 @@ void MitsubishiUART::update() {
     listener->publish();
   }
 
+  // If the thermostat has stopped reporting humidity, clear it
+  if (!std::isnan(current_humidity) && millis() - humidity_timestamp_ > MITP_HUMIDITY_TIMEOUT_MS) {
+    ESP_LOGW(TAG, "No humidity received from thermostat for %lu milliseconds",
+             (unsigned long) MITP_HUMIDITY_TIMEOUT_MS);
+    current_humidity = NAN;
+    publish_on_update_ = true;
+  }
+
   // If any climate values have changed, publish
   if (publish_on_update_) {
     do_publish_();
