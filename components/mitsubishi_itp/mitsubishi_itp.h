@@ -155,6 +155,9 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   // Sets the published target temperatures from the setpoints
   void update_published_targets_();
 
+  // Calculates the current action based on mode and operating_
+  void update_action_();
+
   // Publishes climate state
   void do_publish_();
 
@@ -194,6 +197,9 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   float heat_setpoint_{NAN};
   float cool_setpoint_{NAN};
   bool hide_unused_setpoints_ = false;
+
+  // Is the heat pump currently "operating" (versus idle)
+  bool operating_ = false;
 
   // Should we call publish on the next update?
   bool publish_on_update_ = false;
