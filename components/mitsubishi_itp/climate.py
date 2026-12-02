@@ -23,6 +23,7 @@ CONF_ENHANCED_MHK_SUPPORT = (
     "enhanced_mhk"  # EXPERIMENTAL. Will be set to default eventually.
 )
 CONF_MHK_F_CORRECTION = "mhk_fahrenheit_correction"
+CONF_HIDE_UNUSED_SETPOINTS = "hide_unused_setpoints"
 
 DEFAULT_POLLING_INTERVAL = "5s"
 
@@ -51,6 +52,7 @@ CONFIG_SCHEMA = (
             ),
             cv.Optional(CONF_ENHANCED_MHK_SUPPORT, default=False): cv.boolean,
             cv.Optional(CONF_MHK_F_CORRECTION, default=False): cv.boolean,
+            cv.Optional(CONF_HIDE_UNUSED_SETPOINTS, default=False): cv.boolean,
         }
     )
     .extend(cv.polling_component_schema(DEFAULT_POLLING_INTERVAL))
@@ -119,6 +121,9 @@ async def to_code(config):
 
     if CONF_CUSTOM_FAN_MODES in config and len(config[CONF_CUSTOM_FAN_MODES]) > 0:
         cg.add(mitp_component.set_supported_custom_fan_modes(config[CONF_CUSTOM_FAN_MODES]))
+
+    if hide_unused_setpoints := config.get(CONF_HIDE_UNUSED_SETPOINTS):
+        cg.add(mitp_component.set_hide_unused_setpoints(hide_unused_setpoints))
 
     # Debug Settings
     if enhanced_mhk_protocol := config.get(CONF_ENHANCED_MHK_SUPPORT):

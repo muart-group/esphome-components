@@ -51,18 +51,18 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
 
   // Set the low/high target temperatures
   if (call.get_target_temperature_low().has_value()) {
-    low_changed = call.get_target_temperature_low().value() != target_temperature_low;
-    target_temperature_low = call.get_target_temperature_low().value();
+    low_changed = call.get_target_temperature_low().value() != heat_setpoint_;
+    heat_setpoint_ = call.get_target_temperature_low().value();
     if (thermostat_) {
-      thermostat_->set_heat_setpoint(target_temperature_low);
+      thermostat_->set_heat_setpoint(heat_setpoint_);
     }
   }
 
   if (call.get_target_temperature_high().has_value()) {
-    high_changed = call.get_target_temperature_high().value() != target_temperature_high;
-    target_temperature_high = call.get_target_temperature_high().value();
+    high_changed = call.get_target_temperature_high().value() != cool_setpoint_;
+    cool_setpoint_ = call.get_target_temperature_high().value();
     if (thermostat_) {
-      thermostat_->set_cooldry_setpoint(target_temperature_high);
+      thermostat_->set_cooldry_setpoint(cool_setpoint_);
     }
   }
 
@@ -71,22 +71,22 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
   // both as sent, even equal or inverted, like ESPHome's thermostat. `mode` is still the mode before this call here.
   const climate::ClimateMode new_mode = call.get_mode().has_value() ? call.get_mode().value() : mode;
   if (new_mode == climate::CLIMATE_MODE_HEAT_COOL &&
-      target_temperature_high - target_temperature_low < MITP_HEAT_COOL_MIN_SETPOINT_GAP) {
+      cool_setpoint_ - heat_setpoint_ < MITP_HEAT_COOL_MIN_SETPOINT_GAP) {
     if (heat_cool_keeps_high_setpoint_(mode, low_changed, high_changed)) {
       ITP_LOGW(TAG, "HEAT_COOL setpoints must be %.1f°C apart: keeping high %.1f, moving low %.1f -> %.1f",
-               MITP_HEAT_COOL_MIN_SETPOINT_GAP, target_temperature_high, target_temperature_low,
-               target_temperature_high - MITP_HEAT_COOL_MIN_SETPOINT_GAP);
-      target_temperature_low = target_temperature_high - MITP_HEAT_COOL_MIN_SETPOINT_GAP;
+               MITP_HEAT_COOL_MIN_SETPOINT_GAP, cool_setpoint_, heat_setpoint_,
+               cool_setpoint_ - MITP_HEAT_COOL_MIN_SETPOINT_GAP);
+      heat_setpoint_ = cool_setpoint_ - MITP_HEAT_COOL_MIN_SETPOINT_GAP;
       if (thermostat_) {
-        thermostat_->set_heat_setpoint(target_temperature_low);
+        thermostat_->set_heat_setpoint(heat_setpoint_);
       }
     } else {
       ITP_LOGW(TAG, "HEAT_COOL setpoints must be %.1f°C apart: keeping low %.1f, moving high %.1f -> %.1f",
-               MITP_HEAT_COOL_MIN_SETPOINT_GAP, target_temperature_low, target_temperature_high,
-               target_temperature_low + MITP_HEAT_COOL_MIN_SETPOINT_GAP);
-      target_temperature_high = target_temperature_low + MITP_HEAT_COOL_MIN_SETPOINT_GAP;
+               MITP_HEAT_COOL_MIN_SETPOINT_GAP, heat_setpoint_, cool_setpoint_,
+               heat_setpoint_ + MITP_HEAT_COOL_MIN_SETPOINT_GAP);
+      cool_setpoint_ = heat_setpoint_ + MITP_HEAT_COOL_MIN_SETPOINT_GAP;
       if (thermostat_) {
-        thermostat_->set_cooldry_setpoint(target_temperature_high);
+        thermostat_->set_cooldry_setpoint(cool_setpoint_);
       }
     }
   }
@@ -120,14 +120,14 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
     case climate::CLIMATE_MODE_HEAT_COOL:
       // If we've just changed to (or already were in) HEAT_COOL and the
       // current_temperature calls for immediate action, do that.
-      if (current_temperature >= target_temperature_high) {
+      if (current_temperature >= cool_setpoint_) {
         cmd.power(true)
           .mode(itp_packet::SettingsSetRequestPacket::ModeByte::MODE_BYTE_COOL)
-          .target_temperature_degC(target_temperature_high);
-      } else if (current_temperature <= target_temperature_low) {
+          .target_temperature_degC(cool_setpoint_);
+      } else if (current_temperature <= heat_setpoint_) {
         cmd.power(true)
           .mode(itp_packet::SettingsSetRequestPacket::ModeByte::MODE_BYTE_HEAT)
-          .target_temperature_degC(target_temperature_low);
+          .target_temperature_degC(heat_setpoint_);
       } else {
         // Current temperature is somewhere in between setpoints so current heat
         // pump mode (and therefore target) is undefined
@@ -139,22 +139,22 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
         if (itp_sys_state_.is_heatpump_on_cool()){
           cmd.power(true)
             .mode(itp_packet::SettingsSetRequestPacket::ModeByte::MODE_BYTE_COOL)
-            .target_temperature_degC(target_temperature_high);
+            .target_temperature_degC(cool_setpoint_);
         } else if (itp_sys_state_.is_heatpump_on_heat()) {
           cmd.power(true)
             .mode(itp_packet::SettingsSetRequestPacket::ModeByte::MODE_BYTE_HEAT)
-            .target_temperature_degC(target_temperature_low);
+            .target_temperature_degC(heat_setpoint_);
         } else {
           // Otherwise set the mode and target based on the midpoint
-          const float target_temperature_midpoint = (target_temperature_low + target_temperature_high)/2;
+          const float target_temperature_midpoint = (heat_setpoint_ + cool_setpoint_)/2;
           if (current_temperature >= target_temperature_midpoint) {
             cmd.power(true)
               .mode(itp_packet::SettingsSetRequestPacket::ModeByte::MODE_BYTE_COOL)
-              .target_temperature_degC(target_temperature_high);
+              .target_temperature_degC(cool_setpoint_);
           } else {
             cmd.power(true)
             .mode(itp_packet::SettingsSetRequestPacket::ModeByte::MODE_BYTE_HEAT)
-            .target_temperature_degC(target_temperature_low);
+            .target_temperature_degC(heat_setpoint_);
           }
         }
       }
@@ -162,12 +162,12 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
     case climate::CLIMATE_MODE_COOL:
       cmd.power(true)
         .mode(SettingsSetRequestPacket::MODE_BYTE_COOL)
-        .target_temperature_degC(target_temperature_high);
+        .target_temperature_degC(cool_setpoint_);
       break;
     case climate::CLIMATE_MODE_HEAT:
       cmd.power(true)
         .mode(SettingsSetRequestPacket::MODE_BYTE_HEAT)
-        .target_temperature_degC(target_temperature_low);
+        .target_temperature_degC(heat_setpoint_);
       break;
     case climate::CLIMATE_MODE_FAN_ONLY:
       cmd.power(true).mode(SettingsSetRequestPacket::MODE_BYTE_FAN);
@@ -176,7 +176,7 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
     case climate::CLIMATE_MODE_DRY:
       cmd.power(true)
         .mode(SettingsSetRequestPacket::MODE_BYTE_DRY)
-        .target_temperature_degC(target_temperature_high);
+        .target_temperature_degC(cool_setpoint_);
       break;
     case climate::CLIMATE_MODE_OFF:
     default:
