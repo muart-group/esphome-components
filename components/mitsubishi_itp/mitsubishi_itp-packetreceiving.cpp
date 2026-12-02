@@ -57,7 +57,11 @@ void MitsubishiUART::receive_packet(const SettingsGetResponsePacket &packet) {
     mode = climate::CLIMATE_MODE_OFF;
   }
 
-  publish_on_update_ |= (old_mode != mode);
+  if (old_mode != mode) {
+    // If the mode has changed, mark for publishing recalculate action
+    publish_on_update_ = true;
+    update_action_();
+  }
 
   // Temperature
   switch (packet.get_mode()) {
@@ -158,6 +162,14 @@ void MitsubishiUART::receive_packet(const CurrentTempGetResponsePacket &packet) 
 void MitsubishiUART::receive_packet(const StatusGetResponsePacket &packet) {
   ESP_LOGV(TAG, "Processing %s", packet.to_string().c_str());
 
+  // Update our local operating_ state
+  operating_ = packet.get_operating();
+
+  // Recalculate our climate "action" based on changes to operating_
+  update_action_();
+}
+
+void MitsubishiUART::update_action_() {
   const climate::ClimateAction old_action = action;
 
   // If mode is off, action is off
@@ -169,7 +181,7 @@ void MitsubishiUART::receive_packet(const StatusGetResponsePacket &packet) {
     action = climate::CLIMATE_ACTION_FAN;
   }
   // If mode is anything other than off or fan, and the unit is operating, determine the action
-  else if (packet.get_operating()) {
+  else if (operating_) {
     switch (mode) {
       case climate::CLIMATE_MODE_HEAT:
         action = climate::CLIMATE_ACTION_HEATING;
