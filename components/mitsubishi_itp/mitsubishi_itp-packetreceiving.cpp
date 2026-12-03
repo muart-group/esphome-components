@@ -292,6 +292,8 @@ void MitsubishiUART::receive_packet(const ThermostatStateUploadPacket &packet) {
       }
       publish_on_update_ = true;
     }
+    // One way or anothere there's a chance the mode was changed, so make sure the action is recalculated.
+    update_action_();
   }
   if (packet.get_flags() & 0x08) {
     float new_low = thermostat_->mhk_fahrenheit_correction_is_on() ? mhk_temp_to_actual(packet.get_heat_setpoint())
