@@ -95,6 +95,7 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
 
   if (call.get_mode().has_value()) {
     mode = call.get_mode().value();
+    update_action_(); // Re-calculate action since mode may have changed
 
     // Tell thermostat if we're in auto mode or not
     if (mode == climate::CLIMATE_MODE_HEAT_COOL) {
