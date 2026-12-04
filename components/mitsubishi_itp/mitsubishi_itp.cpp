@@ -32,6 +32,8 @@ MitsubishiUART::MitsubishiUART(uart::UARTComponent *hp_uart_comp)
 // This value should be changed if the structure of the preferences object changes
 // to invalidate previously stored preferences.
 const uint MITP_PREFERENCE_VERSION = 3;
+// Separate preference slot for the last remote temperature (restore_on_boot)
+const uint MITP_REMOTE_TEMPERATURE_PREFERENCE_VERSION = 0x52544D50;  // "RTMP"
 
 // Used to restore state of previous MITP-specific settings (like temperature source or pass-thru mode)
 // Most other climate-state is preserved by the heatpump itself and will be retrieved after connection
@@ -45,6 +47,20 @@ void MitsubishiUART::setup() {
   }
   preferences_ = this->make_entity_preference<MITPPreferences>(MITP_PREFERENCE_VERSION);
   restore_preferences_();
+
+  if (restore_remote_temperature_) {
+    // Stored separately from MITPPreferences so enabling this does not invalidate existing saved setpoints
+    remote_temperature_preference_ = this->make_entity_preference<float>(MITP_REMOTE_TEMPERATURE_PREFERENCE_VERSION);
+    float restored = NAN;
+    if (remote_temperature_preference_.load(&restored) && !std::isnan(restored) && restored > -10.0f &&
+        restored < 50.0f) {
+      saved_remote_temperature_ = restored;
+      restored_temperature_ = restored;
+      restore_pending_ = true;
+      ESP_LOGCONFIG(TAG, "Restored last remote temperature %.1f, will re-send it once the heat pump connects",
+                    restored);
+    }
+  }
 
 #ifdef USE_TIME
   this->time_source_->add_on_time_sync_callback([this] {
@@ -105,6 +121,22 @@ void MitsubishiUART::loop() {
     thermostat_->loop();
   }
 
+  if (restore_pending_) {
+    apply_restored_temperature_();
+  } else if (restore_active_) {
+    TemperatureReport &report = temperature_reports_[selected_temperature_source_];
+    if (report.timestamp != restore_report_timestamp_ || temperature_source_timeout_ ||
+        selected_temperature_source_ == TEMPERATURE_SOURCE_INTERNAL) {
+      // A real report arrived, the restore timed out, or the source changed: restore is over
+      restore_active_ = false;
+    } else if (millis() - restore_last_sent_ > RESTORE_RESEND_MS) {
+      ESP_LOGD(TAG, "Re-sending restored temperature %.1f while waiting for %s", report.temperature,
+               selected_temperature_source_.c_str());
+      send_remote_temperature_(report.temperature);
+      restore_last_sent_ = millis();
+    }
+  }
+
   // If we're not on timeout and not on Internal
   if (!temperature_source_timeout_ && selected_temperature_source_ != TEMPERATURE_SOURCE_INTERNAL) {
     // if it's been too long since we got a report for our current selected source
@@ -123,7 +155,7 @@ void MitsubishiUART::loop() {
       // If we haven't timed out, and an echo is set, check and send the last temperature for the selected source
       if (!isnan(temperature_reports_[selected_temperature_source_].temperature)) {
         ESP_LOGD(TAG, "Echoing last received temperature");
-        heatpump_.set_remote_temperature(temperature_reports_[selected_temperature_source_].temperature);
+        send_remote_temperature_(temperature_reports_[selected_temperature_source_].temperature);
         temperature_source_echo_last_timestamp_ = millis();
       }
     }
@@ -214,7 +246,7 @@ bool MitsubishiUART::select_temperature_source(const std::string &state) {
     // If we have a fresh temperature already, go ahead and send it immediately.
     if (millis() - temperature_reports_[selected_temperature_source_].timestamp < temperature_source_timeout_ms_ &&
         !isnan(temperature_reports_[selected_temperature_source_].temperature)) {
-      heatpump_.set_remote_temperature(temperature_reports_[selected_temperature_source_].temperature);
+      send_remote_temperature_(temperature_reports_[selected_temperature_source_].temperature);
       alert_listeners_internal_temp_(false);
     } else {
       // Otherwise, reset that report so it doesn't immediately timeout
@@ -253,7 +285,7 @@ void MitsubishiUART::temperature_source_report(const std::string &temperature_so
 
     // Tell the heat pump about the temperature asap, but don't worry about setting it locally, the next update() will
     // get it
-    heatpump_.set_remote_temperature(v);
+    send_remote_temperature_(v);
 
     // If we're using echos, update the last sent so the echo waits properly
     if (temperature_source_echo_ms_ > 0) {
@@ -262,6 +294,80 @@ void MitsubishiUART::temperature_source_report(const std::string &temperature_so
 
     // If we've sent a remote temperature, we're not using the internal one
     alert_listeners_internal_temp_(false);
+  }
+}
+
+void MitsubishiUART::send_remote_temperature_(float temperature) {
+  heatpump_.set_remote_temperature(temperature);
+  last_sent_remote_temperature_ = temperature;
+  save_remote_temperature_(false);
+}
+
+void MitsubishiUART::save_remote_temperature_(bool force) {
+  if (!restore_remote_temperature_ || std::isnan(last_sent_remote_temperature_)) {
+    return;
+  }
+  if (!force) {
+    // Only save if it moved enough, and not too often (a new value is always saved the first time)
+    if (!std::isnan(saved_remote_temperature_) &&
+        (std::fabs(last_sent_remote_temperature_ - saved_remote_temperature_) < REMOTE_TEMPERATURE_SAVE_THRESHOLD ||
+         millis() - remote_temperature_saved_millis_ < REMOTE_TEMPERATURE_SAVE_MIN_INTERVAL_MS)) {
+      return;
+    }
+  }
+  if (last_sent_remote_temperature_ == saved_remote_temperature_) {
+    return;
+  }
+  remote_temperature_preference_.save(&last_sent_remote_temperature_);
+  saved_remote_temperature_ = last_sent_remote_temperature_;
+  remote_temperature_saved_millis_ = millis();
+  ESP_LOGD(TAG, "Saved last remote temperature %.1f for restore on boot", saved_remote_temperature_);
+}
+
+void MitsubishiUART::apply_restored_temperature_() {
+  // Wait until the heat pump has answered the connect request, so the packet is not lost
+  if (!itp_sys_state_.is_connected()) {
+    return;
+  }
+  restore_pending_ = false;
+
+  if (selected_temperature_source_ == TEMPERATURE_SOURCE_INTERNAL) {
+    ESP_LOGI(TAG, "Internal temperature source selected, not re-sending the restored remote temperature");
+    return;
+  }
+  TemperatureReport &report = temperature_reports_[selected_temperature_source_];
+  if (!std::isnan(report.temperature)) {
+    // The selected source already reported a real value since boot; nothing to restore
+    return;
+  }
+
+  // Treat the restored value as a report from the selected source that is already
+  // (timeout - restore_timeout) old, so the normal source timeout ends the restore after restore_timeout
+  // unless the real source reports first.
+  uint32_t restore_ms = std::min(restore_timeout_ms_, temperature_source_timeout_ms_);
+  report.temperature = restored_temperature_;
+  report.timestamp = millis() - (temperature_source_timeout_ms_ - restore_ms);
+  temperature_source_timeout_ = false;
+
+  ESP_LOGI(TAG, "Heat pump connected: re-sending restored temperature %.1f as %s (until it reports, max %lus)",
+           restored_temperature_, selected_temperature_source_.c_str(), (unsigned long) (restore_ms / 1000));
+  send_remote_temperature_(restored_temperature_);
+  restore_active_ = true;
+  restore_report_timestamp_ = report.timestamp;
+  restore_last_sent_ = millis();
+  if (temperature_source_echo_ms_ > 0) {
+    temperature_source_echo_last_timestamp_ = millis();
+  }
+  alert_listeners_internal_temp_(false);
+}
+
+void MitsubishiUART::on_safe_shutdown() { save_remote_temperature_(true); }
+
+void MitsubishiUART::on_shutdown() {
+  // Also covers App.reboot() (which skips on_safe_shutdown). Sync here in case the preferences syncer already ran.
+  if (restore_remote_temperature_) {
+    save_remote_temperature_(true);
+    global_preferences->sync();
   }
 }
 
