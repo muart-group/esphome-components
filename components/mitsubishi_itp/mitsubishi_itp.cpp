@@ -60,14 +60,14 @@ void MitsubishiUART::restore_preferences_() {
   MITPPreferences prefs;
   if (preferences_.load(&prefs)) {
     if (!std::isnan(prefs.last_cool_setpoint)) {
-      cool_setpoint_ = prefs.last_cool_setpoint;
+      set_cool_setpoint(prefs.last_cool_setpoint);
       if (thermostat_) {
         thermostat_->set_cooldry_setpoint(cool_setpoint_);
       }
     }
 
     if (!std::isnan(prefs.last_heat_setpoint)) {
-      heat_setpoint_ = prefs.last_heat_setpoint;
+      set_heat_setpoint(prefs.last_heat_setpoint);
       if (thermostat_) {
         thermostat_->set_heat_setpoint(heat_setpoint_);
       }
@@ -76,7 +76,7 @@ void MitsubishiUART::restore_preferences_() {
     ESP_LOGCONFIG(TAG, "Loaded previous setpoints. Low:%f High:%f", heat_setpoint_, cool_setpoint_);
 
     if (prefs.auto_mode) {
-      mode = climate::ClimateMode::CLIMATE_MODE_HEAT_COOL;
+      set_mode(climate::ClimateMode::CLIMATE_MODE_HEAT_COOL);
       if (thermostat_) {
         thermostat_->set_auto_mode(0x01);  // Tell thermostat we're in auto
         // Thermostat defaults auto_mode to off, so no need to set false on boot
@@ -198,8 +198,6 @@ void MitsubishiUART::update_published_targets_() {
 }
 
 void MitsubishiUART::do_publish_() {
-  // ESPHome's API reads the targets after publish_state() returns, so they can't be restored afterward
-  update_published_targets_();
   publish_state();
   // We can safely do this on every publish as ESPPreferences collects changes and only writes if different
   save_preferences_();
