@@ -28,33 +28,33 @@ void MitsubishiUART::receive_packet(const SettingsGetResponsePacket &packet) {
       case 0x21:  // unsure when 0x21 or 0x23 would ever be sent, as they seem to be Kumo exclusive, but let's handle
                   // them anyways.
         if (mode != climate::CLIMATE_MODE_HEAT_COOL) {
-          mode = climate::CLIMATE_MODE_HEAT;
+         set_mode(climate::CLIMATE_MODE_HEAT);
         }
         break;
       case 0x02:
       case 0x0A:  // i-see
-        mode = climate::CLIMATE_MODE_DRY;
+        set_mode(climate::CLIMATE_MODE_DRY);
         break;
       case 0x03:
       case 0x0B:  // i-see
       case 0x32:  // unsure when 0x21 or 0x23 would ever be sent, as they seem to be Kumo exclusive, but let's handle
                   // them anyways.
         if (mode != climate::CLIMATE_MODE_HEAT_COOL) {
-          mode = climate::CLIMATE_MODE_COOL;
+          set_mode(climate::CLIMATE_MODE_COOL);
         }
         break;
       case 0x07:
-        mode = climate::CLIMATE_MODE_FAN_ONLY;
+        set_mode(climate::CLIMATE_MODE_FAN_ONLY);
         break;
       case 0x08:  // Auto
         // Override built-in auto with HEAT_COOL
-        mode = climate::CLIMATE_MODE_HEAT_COOL;
+        set_mode(climate::CLIMATE_MODE_HEAT_COOL);
         break;
       default:
-        mode = climate::CLIMATE_MODE_OFF;
+        set_mode(climate::CLIMATE_MODE_OFF);
     }
   } else {
-    mode = climate::CLIMATE_MODE_OFF;
+    set_mode(climate::CLIMATE_MODE_OFF);
   }
 
   if (old_mode != mode) {
@@ -71,7 +71,7 @@ void MitsubishiUART::receive_packet(const SettingsGetResponsePacket &packet) {
     case 0x0B:  // i-See Cool
     case 0x23:  // Auto-Cool (not sure this will ever be returned outside Kumo)
       if (cool_setpoint_ != packet_temp) {
-        cool_setpoint_ = packet_temp;
+        set_cool_setpoint(packet_temp);
         if (thermostat_) {
           thermostat_->set_cooldry_setpoint(cool_setpoint_);
         }
@@ -82,7 +82,7 @@ void MitsubishiUART::receive_packet(const SettingsGetResponsePacket &packet) {
     case 0x09:  // i-See Heat
     case 0x21:  // Auto-Heat (not sure this will ever be returned outside Kumo)
       if (heat_setpoint_ != packet_temp) {
-        heat_setpoint_ = packet_temp;
+        set_heat_setpoint(packet_temp);
         if (thermostat_) {
           thermostat_->set_heat_setpoint(heat_setpoint_);
         }
@@ -122,8 +122,6 @@ void MitsubishiUART::receive_packet(const SettingsGetResponsePacket &packet) {
   }
 
   publish_on_update_ |= fan_changed;
-
-  update_published_targets_();
 }
 
 void MitsubishiUART::receive_packet(const CurrentTempGetResponsePacket &packet) {
@@ -163,10 +161,7 @@ void MitsubishiUART::receive_packet(const StatusGetResponsePacket &packet) {
   ESP_LOGV(TAG, "Processing %s", packet.to_string().c_str());
 
   // Update our local operating_ state
-  operating_ = packet.get_operating();
-
-  // Recalculate our climate "action" based on changes to operating_
-  update_action_();
+  set_operating(packet.get_operating());
 }
 
 void MitsubishiUART::update_action_() {
@@ -249,7 +244,7 @@ void MitsubishiUART::receive_packet(const ThermostatSensorStatusPacket &packet) 
 void MitsubishiUART::receive_packet(const ThermostatStateUploadPacket &packet) {
   if (packet.get_flags() & 0x04) {
     if (packet.get_auto_mode() > 0x00) {
-      mode = climate::CLIMATE_MODE_HEAT_COOL;
+      set_mode(climate::CLIMATE_MODE_HEAT_COOL);
       publish_on_update_ = true;
     } else {
       // If the MHK2 is turning auto off, assume we're back in the last reported mode
@@ -259,41 +254,39 @@ void MitsubishiUART::receive_packet(const ThermostatStateUploadPacket &packet) {
           switch (last_settings.get_mode()) {
             case 0x02:  // Dry
             case 0x0A:  // i-See Dry
-              mode = climate::CLIMATE_MODE_DRY;
+              set_mode(climate::CLIMATE_MODE_DRY);
               break;
             case 0x03:  // Cool
             case 0x0B:  // i-See Cool
             case 0x23:  // Auto-Cool (not sure this will ever be returned outside Kumo)
-              mode = climate::CLIMATE_MODE_COOL;
+              set_mode(climate::CLIMATE_MODE_COOL);
               break;
             case 0x01:  // Heat
             case 0x09:  // i-See Heat
             case 0x21:  // Auto-Heat (not sure this will ever be returned outside Kumo)
-              mode = climate::CLIMATE_MODE_HEAT;
+              set_mode(climate::CLIMATE_MODE_HEAT);
               break;
             case 0x07:  // Fan
-              mode = climate::CLIMATE_MODE_FAN_ONLY;
+              set_mode(climate::CLIMATE_MODE_FAN_ONLY);
               break;
             case 0x08:  // Auto
               // Do nothing, this mode is fleeting
               break;
             default:
-              mode = climate::CLIMATE_MODE_OFF;
+              set_mode(climate::CLIMATE_MODE_OFF);
               break;
           }
         } else {
           // Power is off, mode is OFF
-          mode = climate::CLIMATE_MODE_OFF;
+          set_mode(climate::CLIMATE_MODE_OFF);
         }
 
       } else {
         // We have no idea what state the heat pump is in (it hasn't reported in 90+ seconds), just report state as off.
-        mode = climate::CLIMATE_MODE_OFF;
+        set_mode(climate::CLIMATE_MODE_OFF);
       }
       publish_on_update_ = true;
     }
-    // One way or anothere there's a chance the mode was changed, so make sure the action is recalculated.
-    update_action_();
   }
   if (packet.get_flags() & 0x08) {
     float new_low = thermostat_->mhk_fahrenheit_correction_is_on() ? mhk_temp_to_actual(packet.get_heat_setpoint())
@@ -303,7 +296,7 @@ void MitsubishiUART::receive_packet(const ThermostatStateUploadPacket &packet) {
                mhk_temp_to_actual(packet.get_heat_setpoint()));
     }
     if (heat_setpoint_ != new_low) {
-      heat_setpoint_ = new_low;
+      set_heat_setpoint(new_low);
       publish_on_update_ = true;
     }
   }
@@ -315,12 +308,10 @@ void MitsubishiUART::receive_packet(const ThermostatStateUploadPacket &packet) {
                mhk_temp_to_actual(packet.get_cool_setpoint()));
     }
     if (cool_setpoint_ != new_high) {
-      cool_setpoint_ = new_high;
+      set_cool_setpoint(new_high);
       publish_on_update_ = true;
     }
   }
-
-  update_published_targets_();
 }
 
 }  // namespace mitsubishi_itp

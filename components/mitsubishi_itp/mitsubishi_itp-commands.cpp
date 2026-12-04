@@ -52,7 +52,7 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
   // Set the low/high target temperatures
   if (call.get_target_temperature_low().has_value()) {
     low_changed = call.get_target_temperature_low().value() != heat_setpoint_;
-    heat_setpoint_ = call.get_target_temperature_low().value();
+    set_heat_setpoint(call.get_target_temperature_low().value());
     if (thermostat_) {
       thermostat_->set_heat_setpoint(heat_setpoint_);
     }
@@ -60,7 +60,7 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
 
   if (call.get_target_temperature_high().has_value()) {
     high_changed = call.get_target_temperature_high().value() != cool_setpoint_;
-    cool_setpoint_ = call.get_target_temperature_high().value();
+    set_cool_setpoint(call.get_target_temperature_high().value());
     if (thermostat_) {
       thermostat_->set_cooldry_setpoint(cool_setpoint_);
     }
@@ -76,7 +76,7 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
       ITP_LOGW(TAG, "HEAT_COOL setpoints must be %.1f°C apart: keeping high %.1f, moving low %.1f -> %.1f",
                MITP_HEAT_COOL_MIN_SETPOINT_GAP, cool_setpoint_, heat_setpoint_,
                cool_setpoint_ - MITP_HEAT_COOL_MIN_SETPOINT_GAP);
-      heat_setpoint_ = cool_setpoint_ - MITP_HEAT_COOL_MIN_SETPOINT_GAP;
+      set_heat_setpoint(cool_setpoint_ - MITP_HEAT_COOL_MIN_SETPOINT_GAP);
       if (thermostat_) {
         thermostat_->set_heat_setpoint(heat_setpoint_);
       }
@@ -84,7 +84,7 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
       ITP_LOGW(TAG, "HEAT_COOL setpoints must be %.1f°C apart: keeping low %.1f, moving high %.1f -> %.1f",
                MITP_HEAT_COOL_MIN_SETPOINT_GAP, heat_setpoint_, cool_setpoint_,
                heat_setpoint_ + MITP_HEAT_COOL_MIN_SETPOINT_GAP);
-      cool_setpoint_ = heat_setpoint_ + MITP_HEAT_COOL_MIN_SETPOINT_GAP;
+      set_cool_setpoint(heat_setpoint_ + MITP_HEAT_COOL_MIN_SETPOINT_GAP);
       if (thermostat_) {
         thermostat_->set_cooldry_setpoint(cool_setpoint_);
       }
@@ -94,8 +94,7 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
   // Mode
 
   if (call.get_mode().has_value()) {
-    mode = call.get_mode().value();
-    update_action_(); // Re-calculate action since mode may have changed
+    set_mode(call.get_mode().value());
 
     // Tell thermostat if we're in auto mode or not
     if (mode == climate::CLIMATE_MODE_HEAT_COOL) {

@@ -139,6 +139,29 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   void set_time_source(time::RealTimeClock *rtc) { time_source_ = rtc; }
 #endif
 
+  // Sets the climate mode (USE THIS instead of setting `mode =` directly!)
+  void set_mode(const esphome::climate::ClimateMode new_mode){
+    mode = new_mode;
+    update_action_(); // Re-calculate action since mode may have changed
+  }
+
+  // Sets operating_ (USE THIS instead of setting `operating_ =` directly!)
+  void set_operating(const bool new_operating) {
+    operating_ = new_operating;
+    update_action_(); // Recalculate our climate "action" based on changes to operating_
+  }
+
+  // Sets the climate high setpoint with appropriate updates (USE THIS instead of setting `cool_setpoint_` or `target_temperature_high`)
+  void set_cool_setpoint(const float new_cool_setpoint){
+    cool_setpoint_ = new_cool_setpoint;
+    update_published_targets_(); // Copy to target_temperature_high (gated based on hide_unused_setpoints_)
+  }
+  // Sets the climate low setpoint with appropriate updates (USE THIS instead of setting `heat_setpoint_` or `target_temperature_low`)
+  void set_heat_setpoint(const float new_heat_setpoint) {
+    heat_setpoint_ = new_heat_setpoint;
+    update_published_targets_(); // Copy to target_temperature_low (gated based on hide_unused_setpoints_)
+  }
+
  protected:
   void receive_packet(const Packet &packet) override;
   // Heatpump
