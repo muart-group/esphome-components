@@ -143,6 +143,7 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   void set_mode(const esphome::climate::ClimateMode new_mode){
     mode = new_mode;
     update_action_(); // Re-calculate action since mode may have changed
+    update_published_targets_(); // Re-calculate published setpoints
   }
 
   // Sets operating_ (USE THIS instead of setting `operating_ =` directly!)
