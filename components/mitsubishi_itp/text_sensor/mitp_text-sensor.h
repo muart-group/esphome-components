@@ -24,7 +24,7 @@ class MITPTextSensor : public MITPListener, public text_sensor::TextSensor {
 
 class ActualFanSensor : public MITPTextSensor {
   void receive_packet(const RunStateGetResponsePacket &packet) override {
-    mitp_text_sensor_state_ = ACTUAL_FAN_SPEED_NAMES[packet.get_actual_fan_speed()];
+    mitp_text_sensor_state_ = actual_fan_speed_name(packet.get_actual_fan_speed());
   }
 };
 

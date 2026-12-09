@@ -37,7 +37,7 @@ void MitsubishiUART::receive_packet(const SettingsGetResponsePacket &packet) {
         break;
       case 0x03:
       case 0x0B:  // i-see
-      case 0x32:  // unsure when 0x21 or 0x23 would ever be sent, as they seem to be Kumo exclusive, but let's handle
+      case 0x23:  // unsure when 0x21 or 0x23 would ever be sent, as they seem to be Kumo exclusive, but let's handle
                   // them anyways.
         if (mode != climate::CLIMATE_MODE_HEAT_COOL) {
           set_mode(climate::CLIMATE_MODE_COOL);
