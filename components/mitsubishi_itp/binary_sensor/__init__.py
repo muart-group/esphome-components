@@ -15,6 +15,9 @@ DefrostSensor = mitsubishi_itp_ns.class_("DefrostSensor", binary_sensor.BinarySe
 FilterStatusSensor = mitsubishi_itp_ns.class_(
     "FilterStatusSensor", binary_sensor.BinarySensor
 )
+HeatpumpConnectedSensor = mitsubishi_itp_ns.class_(
+    "HeatpumpConnectedSensor", binary_sensor.BinarySensor
+)
 ISeeStatusSensor = mitsubishi_itp_ns.class_(
     "ISeeStatusSensor", binary_sensor.BinarySensor
 )
@@ -35,6 +38,11 @@ SENSORS = dict[str, cv.Schema](
         ),
         "filter_status": binary_sensor.binary_sensor_schema(
             FilterStatusSensor, device_class="problem", icon="mdi:air-filter"
+        ),
+        "heatpump_connected": binary_sensor.binary_sensor_schema(
+            HeatpumpConnectedSensor,
+            device_class="connectivity",
+            entity_category="diagnostic",
         ),
         CONF_ISEE_STATUS: binary_sensor.binary_sensor_schema(
             ISeeStatusSensor, icon="mdi:eye"

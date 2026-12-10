@@ -228,6 +228,12 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   // Should we call publish on the next update?
   bool publish_on_update_ = false;
 
+  // Connection state last reported to listeners (empty until the first update)
+  optional<bool> heatpump_connected_;
+
+  // Tells listeners when the heat pump connects or stops answering, and stops publishing stale readings
+  void check_heatpump_connection_();
+
 // Time Source
 #ifdef USE_TIME
   time::RealTimeClock *time_source_ = nullptr;
