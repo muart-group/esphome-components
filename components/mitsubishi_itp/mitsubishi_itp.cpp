@@ -159,6 +159,8 @@ be about `update_interval` late from their actual time.  Generally the update in
 (default is 5seconds) this won't pose a practical problem.
 */
 void MitsubishiUART::update() {
+  check_heatpump_connection_();
+
   // Notify all listeners a publish is happening, they will decide if actual publish is needed.
   for (auto *listener : listeners_) {
     listener->publish();
@@ -177,6 +179,27 @@ void MitsubishiUART::update() {
     do_publish_();
 
     publish_on_update_ = false;
+  }
+}
+
+void MitsubishiUART::check_heatpump_connection_() {
+  const bool connected = itp_sys_state_.is_connected();
+  if (heatpump_connected_.has_value() && heatpump_connected_.value() == connected) {
+    return;
+  }
+
+  // A heat pump that has stopped answering (see itp-packet's MAX_CONSECUTIVE_TIMEOUTS) leaves its last readings
+  // behind. Clear the current temperature, which can be shown as unknown; the next response after a reconnect
+  // restores it. The action is left alone: it has no unknown value, and idle would be a guess.
+  if (heatpump_connected_.has_value() && !connected) {
+    ESP_LOGW(TAG, "Heat pump stopped responding, clearing current temperature until it reconnects");
+    current_temperature = NAN;
+    publish_on_update_ = true;
+  }
+
+  heatpump_connected_ = connected;
+  for (auto *listener : listeners_) {
+    listener->heatpump_connected(connected);
   }
 }
 
