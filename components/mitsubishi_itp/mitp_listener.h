@@ -13,6 +13,7 @@ class MITPListener : public itp_packet::ITPPacketReceiver {
 
   virtual void setup(){};  // Called during hub-component setup();
   virtual void using_internal_temperature(const bool using_internal){};
+  virtual void heatpump_connected(const bool connected){};  // Called when the heat pump connects or stops answering
 };
 
 }  // namespace mitsubishi_itp

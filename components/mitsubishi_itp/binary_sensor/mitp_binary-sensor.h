@@ -48,6 +48,9 @@ class ISeeStatusSensor : public MITPBinarySensor {
 class UsingInternalTemperatureSensor : public MITPBinarySensor {
   void using_internal_temperature(const bool using_internal) override { mitp_binary_sensor_state_ = using_internal; }
 };
+class HeatpumpConnectedSensor : public MITPBinarySensor {
+  void heatpump_connected(const bool connected) override { mitp_binary_sensor_state_ = connected; }
+};
 class ThermostatCommandReceivedSensor : public MITPBinarySensor {
   void receive_packet(const SettingsGetResponsePacket &packet) override;
   void receive_packet(const SettingsSetRequestPacket &packet) override;
