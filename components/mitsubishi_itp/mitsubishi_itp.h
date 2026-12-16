@@ -144,6 +144,7 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
     mode = new_mode;
     update_action_(); // Re-calculate action since mode may have changed
     update_published_targets_(); // Re-calculate published setpoints
+    alert_listeners_climate_state_();
   }
 
   // Sets operating_ (USE THIS instead of setting `operating_ =` directly!)
@@ -156,11 +157,13 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   void set_cool_setpoint(const float new_cool_setpoint){
     cool_setpoint_ = new_cool_setpoint;
     update_published_targets_(); // Copy to target_temperature_high (gated based on hide_unused_setpoints_)
+    alert_listeners_climate_state_();
   }
   // Sets the climate low setpoint with appropriate updates (USE THIS instead of setting `heat_setpoint_` or `target_temperature_low`)
   void set_heat_setpoint(const float new_heat_setpoint) {
     heat_setpoint_ = new_heat_setpoint;
     update_published_targets_(); // Copy to target_temperature_low (gated based on hide_unused_setpoints_)
+    alert_listeners_climate_state_();
   }
 
  protected:
@@ -247,6 +250,13 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   void alert_listeners_internal_temp_(const bool using_internal) const {
     for (auto *listener : this->listeners_) {
       listener->using_internal_temperature(using_internal);
+    }
+  }
+
+  // Alerts listeners to the current mode and setpoints
+  void alert_listeners_climate_state_() const {
+    for (auto *listener : this->listeners_) {
+      listener->climate_state(mode, heat_setpoint_, cool_setpoint_);
     }
   }
 
