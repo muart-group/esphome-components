@@ -54,6 +54,11 @@ class HeatpumpConnectedSensor : public MITPBinarySensor {
 class ThermostatCommandReceivedSensor : public MITPBinarySensor {
   void receive_packet(const SettingsGetResponsePacket &packet) override;
   void receive_packet(const SettingsSetRequestPacket &packet) override;
+  void climate_state(const climate::ClimateMode mode, const float heat_setpoint, const float cool_setpoint) override {
+    climate_mode_ = mode;
+    heat_setpoint_ = heat_setpoint;
+    cool_setpoint_ = cool_setpoint;
+  }
 
   void publish() override {
     if (mitp_binary_sensor_state_.has_value())
@@ -73,6 +78,13 @@ class ThermostatCommandReceivedSensor : public MITPBinarySensor {
   uint8_t last_fan_;
   uint8_t last_vane_;
   uint8_t last_horizontal_vane_;
+
+  climate::ClimateMode climate_mode_ = climate::CLIMATE_MODE_OFF;
+  float heat_setpoint_ = NAN;
+  float cool_setpoint_ = NAN;
+
+  // Is this the thermostat changing over between heat and cool by itself in HEAT_COOL?
+  bool is_auto_changeover_(const SettingsSetRequestPacket &packet) const;
 };
 
 }  // namespace mitsubishi_itp
