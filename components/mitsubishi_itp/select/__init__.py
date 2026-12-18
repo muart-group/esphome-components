@@ -18,6 +18,8 @@ CONF_TEMPERATURE_SOURCE = (
 )
 CONF_SOURCES = "sources"  # This is for specifying additional sources
 CONF_ECHO_INTERVAL = "echo_interval"
+CONF_RESTORE_ON_BOOT = "restore_on_boot"
+CONF_RESTORE_TIMEOUT = "restore_timeout"
 CONF_VANE_POSITION = "vane_position"
 CONF_HORIZONTAL_VANE_POSITION = "horizontal_vane_position"
 
@@ -32,13 +34,27 @@ HorizontalVanePositionSelect = mitsubishi_itp_ns.class_(
     "HorizontalVanePositionSelect", select.Select
 )
 
+
+def validate_restore_timeout(config):
+    """The restored value is ended by the source timeout logic, so it can't outlast it."""
+    if (
+        config.get(CONF_RESTORE_ON_BOOT)
+        and config[CONF_RESTORE_TIMEOUT] > config[CONF_TIMEOUT]
+    ):
+        raise cv.Invalid(
+            f"{CONF_RESTORE_TIMEOUT} must not be longer than {CONF_TIMEOUT}"
+        )
+    return config
+
+
 SELECTS = {
     CONF_TEMPERATURE_SOURCE: (
         select.select_schema(
             TemperatureSourceSelect,
             entity_category=ENTITY_CATEGORY_CONFIG,
             icon="mdi:thermometer-check",
-        ).extend(
+        )
+        .extend(
             {
                 cv.Optional(CONF_SOURCES, default=[]): cv.ensure_list(
                     cv.use_id(sensor.Sensor)
@@ -63,8 +79,18 @@ SELECTS = {
                         ),
                     ),
                 ),
+                # Persist the last remote temperature sent to the heat pump and re-send it as soon as the heat
+                # pump reconnects after a restart, until the selected source reports (or restore_timeout).
+                cv.Optional(CONF_RESTORE_ON_BOOT, default=False): cv.boolean,
+                cv.Optional(CONF_RESTORE_TIMEOUT, default="3min"): cv.All(
+                    cv.positive_time_period_seconds,
+                    cv.Range(
+                        min=cv.TimePeriod(seconds=20), max=cv.TimePeriod(minutes=60)
+                    ),
+                ),
             }
-        ),
+        )
+        .add_extra(validate_restore_timeout),
         [mitsubishi_itp_ns.TEMPERATURE_SOURCE_INTERNAL],
     ),
     CONF_VANE_POSITION: (
@@ -159,6 +185,18 @@ async def to_code(config):
                         getattr(mitp_component, "set_temperature_source_timeout_ms")(
                             cv.positive_time_period_milliseconds(
                                 sts_conf
+                            ).total_milliseconds
+                        )
+                    )
+                # Restore-on-boot of the last remote temperature
+                if select_conf.get(CONF_RESTORE_ON_BOOT):
+                    cg.add(
+                        getattr(mitp_component, "set_restore_remote_temperature")(True)
+                    )
+                    cg.add(
+                        getattr(mitp_component, "set_restore_timeout_ms")(
+                            cv.positive_time_period_milliseconds(
+                                select_conf[CONF_RESTORE_TIMEOUT]
                             ).total_milliseconds
                         )
                     )
