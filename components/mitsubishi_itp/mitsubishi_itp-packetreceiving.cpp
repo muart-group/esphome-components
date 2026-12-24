@@ -17,6 +17,7 @@ void MitsubishiUART::receive_packet(const CapabilitiesResponsePacket &packet) {
 void MitsubishiUART::receive_packet(const SettingsGetResponsePacket &packet) {
   ESP_LOGV(TAG, "Processing %s", packet.to_string().c_str());
 
+  mode_known_ = true;
   float packet_temp = packet.get_target_temp();
 
   // Mode

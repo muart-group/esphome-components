@@ -42,6 +42,17 @@ void MitsubishiUART::control(const climate::ClimateCall &call) {
     }
   }
 
+  // After a boot `mode` is only a guess (OFF by default, or a restored HEAT_COOL). Sending it could turn a running heat
+  // pump off, or a stopped one on. It also decides which setpoint to send. So without a mode, only take over the fan.
+  mode_known_ |= call.get_mode().has_value();
+  if (!mode_known_) {
+    if (call.has_custom_fan_mode() || call.get_fan_mode().has_value()) {
+      heatpump_.send_command(cmd);
+    }
+    do_publish_();
+    return;
+  }
+
   // Target Temperature
 
   // Home Assistant tends to send both low and high targets even if only one has changed, so we need to track which

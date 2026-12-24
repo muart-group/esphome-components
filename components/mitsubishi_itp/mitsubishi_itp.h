@@ -225,6 +225,9 @@ class MitsubishiUART : public PollingComponent, public climate::Climate, public 
   float cool_setpoint_{NAN};
   bool hide_unused_setpoints_ = false;
 
+  // Has `mode` been reported by the heat pump, or set by a call, since boot?
+  bool mode_known_ = false;
+
   // Is the heat pump currently "operating" (versus idle)
   bool operating_ = false;
 
