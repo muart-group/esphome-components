@@ -8,3 +8,4 @@ __pycache__/
 
 # Ignore folder for storing test-configs
 esp-config
+.devcontainer/devcontainer-lock.json
