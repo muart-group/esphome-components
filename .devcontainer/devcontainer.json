@@ -7,7 +7,9 @@
   "containerEnv": {
     "DEVCONTAINER": "1",
     "PIP_BREAK_SYSTEM_PACKAGES": "1",
-    "PIP_ROOT_USER_ACTION": "ignore"
+    "PIP_ROOT_USER_ACTION": "ignore",
+    // Keep the same as itp-packet's .github/workflows/ci.yml
+    "CLANG_FORMAT_VERSION": "23.1.5"
   },
   "runArgs": [
     "--privileged",
@@ -83,7 +85,7 @@
         "files.associations": {
           "**/.vscode/*.json": "jsonc"
         },
-        "C_Cpp.clang_format_path": "/usr/bin/clang-format-13",
+        "C_Cpp.clang_format_path": "/opt/clang-format/clang-format",
         "C_Cpp.default.includePath": [
           "${workspaceFolder}/**",
           "/workspaces/itp-packet/**",
