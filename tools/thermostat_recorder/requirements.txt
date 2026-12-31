@@ -1,0 +1,2 @@
+aioesphomeapi>=46.9,<47
+PyYAML>=6,<7
