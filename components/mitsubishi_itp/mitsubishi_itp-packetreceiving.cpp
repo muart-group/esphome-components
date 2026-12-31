@@ -248,10 +248,9 @@ void MitsubishiUART::receive_packet(const ThermostatStateUploadPacket &packet) {
       publish_on_update_ = true;
     } else {
       // If the MHK2 is turning auto off, assume we're back in the last reported mode
-      if (itp_sys_state_.check_heatpump_cache<SettingsGetResponsePacket>(90000U)) {
-        SettingsGetResponsePacket last_settings = *itp_sys_state_.check_heatpump_cache<SettingsGetResponsePacket>();
-        if (last_settings.get_power()) {
-          switch (last_settings.get_mode()) {
+      if (auto last_settings = itp_sys_state_.check_heatpump_cache<SettingsGetResponsePacket>(90000U)) {
+        if (last_settings->get_power()) {
+          switch (last_settings->get_mode()) {
             case 0x02:  // Dry
             case 0x0A:  // i-See Dry
               set_mode(climate::CLIMATE_MODE_DRY);
